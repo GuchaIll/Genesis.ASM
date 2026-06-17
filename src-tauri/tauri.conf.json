@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "btexample",
+  "productName": "genesis.asm",
   "version": "0.1.0",
-  "identifier": "com.btexample.app",
+  "identifier": "com.genesis.asm.app",
   "build": {
     "beforeDevCommand": "yarn dev",
     "devUrl": "http://localhost:1420",
