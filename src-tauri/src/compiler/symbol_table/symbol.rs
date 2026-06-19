@@ -1,3 +1,4 @@
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SymbolType {
     CodeLabel, // the memory address of the instruction that the label points to
     DataLabel, // the memory address of the data that the label points to
@@ -6,6 +7,7 @@ pub enum SymbolType {
     BioLabel,  // the memory address of the BIOS routine that the label points to
 }
 
+#[derive(Debug, Clone)]
 pub struct Symbol {
     pub name: String,
     pub value: SymbolType,

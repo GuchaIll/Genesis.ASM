@@ -1,6 +1,7 @@
 
 use std::collections::HashSet as Hash;
 use crate::compiler::shared::diagnostic::{DiagnosticSeverity, AssemblyDiagnostic};
+use crate::compiler::shared::isa;
 use super::token::{Token, TokenType};
 
 pub struct Lexer {
@@ -18,19 +19,25 @@ pub struct Lexer {
 
 impl Lexer {
     pub fn new() -> Self {
-        let menemonics = ["MOVE", "ADD", "SUB", "JMP", "JZ", "JNZ", "PUSH", "POP", "CALL", "RET"]
+        // Vocabulary is sourced from the canonical ISA definitions (shared::isa) so the
+        // lexer, parser, codegen, and VM never drift apart. See doc/parser_implementation_plan.md §1.
+        let menemonics = isa::OpCode::ALL
+            .iter()
+            .map(|op| op.as_str().to_string())
+            .collect();
+        let registers = isa::RegisterId::ALL
+            .iter()
+            .map(|r| r.as_str().to_string())
+            .collect();
+        let directives = isa::DIRECTIVES
             .iter()
             .map(|s| s.to_string())
             .collect();
-        let registers = ["M0", "M1", "M2", "M3", "B0", "B1", "B2", "B3", "B4"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let directives = ["ORG", "DB", "DW", "EQU", "END"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let memory_location = ["WASTE", "FEED", "SENSOR", "EXTRACTOR"]
+        // Named ports/memory are *contract-supplied* (ISA §1.3), not a fixed vocabulary:
+        // they lex as plain identifiers and are resolved later against the symbol table.
+        // These canonical examples (ISA §2.4) are kept only for reference/tests; tokenize()
+        // does not consult this set when classifying tokens.
+        let memory_location = ["FOOD_INTAKE", "WASTE_OUTPUT", "REPORT_OUTPUT"]
             .iter()
             .map(|s| s.to_string())
             .collect();
@@ -74,6 +81,15 @@ impl Lexer {
                 start_col,
                 DiagnosticSeverity::Error,
             ));
+            // Consume the rest of the malformed literal ('0', the radix marker, and any
+            // following digits) so the cursor lands cleanly on the next token instead of
+            // cascading into spurious "unexpected character" diagnostics.
+            self.pos_ += 2;
+            self.column_ += 2;
+            while self.pos_ < source.len() && source.chars().nth(self.pos_).unwrap().is_alphanumeric() {
+                self.pos_ += 1;
+                self.column_ += 1;
+            }
             return None;
         }
 
@@ -340,6 +356,13 @@ impl Lexer {
 mod lexer_tests {
     use super::*;
 
+    // The lexer emits no NewLine/EOF tokens and upper-cases all identifiers,
+    // mnemonics, registers, and labels. Vocabulary matches shared::isa (GENESIS.ASM).
+    fn assert_token(tok: &Token, ty: TokenType, lexeme: &str) {
+        assert_eq!(tok.token_type, ty, "wrong token type for lexeme '{}'", tok.lexeme);
+        assert_eq!(tok.lexeme, lexeme);
+    }
+
     #[test]
     fn test_tokenize_empty_input() {
         let mut lexer = Lexer::new();
@@ -363,62 +386,136 @@ mod lexer_tests {
     #[test]
     fn test_tokenize_valid_input() {
         let mut lexer = Lexer::new();
-        let source = "MOVE R0, #10\nADD R1, R0, #5";
+        let source = "MOV M, #10\nADD M1, M";
         let tokens = lexer.tokenize(source);
-        // Assertions to verify that the tokens are correctly identified and that there are no diagnostics
-    }
-    
-    #[test]
-    fn test_tokenize_with_comments() {
-        let mut lexer = Lexer::new();
-        let source = "MOVE R0, #10 ; This is a comment\nADD R1, R0, #5 ; Another comment";
-        let tokens = lexer.tokenize(source);
-        // Assertions to verify that the tokens are correctly identified and that comments are ignored
+
+        assert!(lexer.diagnostics.is_empty());
+        assert_eq!(tokens.len(), 8);
+        assert_token(&tokens[0], TokenType::Mnemonic, "MOV");
+        assert_token(&tokens[1], TokenType::Register, "M");
+        assert_token(&tokens[2], TokenType::Comma, ",");
+        assert_token(&tokens[3], TokenType::Immediate, "10");
+        assert_token(&tokens[4], TokenType::Mnemonic, "ADD");
+        assert_token(&tokens[5], TokenType::Register, "M1");
+        assert_token(&tokens[6], TokenType::Comma, ",");
+        assert_token(&tokens[7], TokenType::Register, "M");
     }
 
     #[test]
-    fn test_tokenize_with_errors() {
+    fn test_tokenize_with_comments() {
         let mut lexer = Lexer::new();
-        let source = "MOVE R0, #10\nINVALID R1, R0,
-#5";
+        let source = "MOV M, #10 ; load food\nADD M1, M ; accumulate";
         let tokens = lexer.tokenize(source);
-        // Assertions to verify that the valid tokens are identified and that an error diagnostic is generated for the invalid instruction
+
+        // Comments are stripped entirely; same token stream as the comment-free version.
+        assert!(lexer.diagnostics.is_empty());
+        assert_eq!(tokens.len(), 8);
+        assert_token(&tokens[0], TokenType::Mnemonic, "MOV");
+        assert_token(&tokens[4], TokenType::Mnemonic, "ADD");
+    }
+
+    #[test]
+    fn test_unknown_mnemonic_lexes_as_identifier() {
+        // The lexer does not validate the instruction set — an unknown mnemonic is a
+        // plain Identifier (semantic validation rejects it later). `MOVE` is no longer
+        // in the ISA (it is `MOV`), so it must lex as an Identifier, not a Mnemonic.
+        let mut lexer = Lexer::new();
+        let tokens = lexer.tokenize("MOVE M, #1");
+        assert!(lexer.diagnostics.is_empty());
+        assert_token(&tokens[0], TokenType::Identifier, "MOVE");
+    }
+
+    #[test]
+    fn test_tokenize_bad_immediate_reports_error() {
+        let mut lexer = Lexer::new();
+        let source = "MOV M, #x"; // '#' not followed by a digit
+        let tokens = lexer.tokenize(source);
+
+        assert_token(&tokens[0], TokenType::Mnemonic, "MOV");
+        assert_token(&tokens[1], TokenType::Register, "M");
+        assert_token(&tokens[2], TokenType::Comma, ",");
+        assert_eq!(lexer.diagnostics.len(), 1);
+        assert_eq!(lexer.diagnostics[0].message, "Immediate '#' must be followed by a digit");
     }
 
     #[test]
     fn test_tokenize_with_directives() {
         let mut lexer = Lexer::new();
-        let source = ".ORG 0x100\n.DB 0xFF\n.END";
+        // ISA directives are .DATA / .CODE / .BIOSEG (matched case-sensitively, upper-case).
+        let source = ".DATA\n.CODE\n.BIOSEG";
         let tokens = lexer.tokenize(source);
-        // Assertions to verify that the directives are correctly identified and that there are no diagnostics
+
+        assert!(lexer.diagnostics.is_empty());
+        assert_eq!(tokens.len(), 3);
+        assert_token(&tokens[0], TokenType::Directive, "DATA");
+        assert_token(&tokens[1], TokenType::Directive, "CODE");
+        assert_token(&tokens[2], TokenType::Directive, "BIOSEG");
+    }
+
+    #[test]
+    fn test_tokenize_unknown_directive_reports_error() {
+        let mut lexer = Lexer::new();
+        // Old v2 directives (ORG/DB/DW/END) are gone; they must now be rejected.
+        let tokens = lexer.tokenize(".ORG");
+        assert!(tokens.is_empty());
+        assert_eq!(lexer.diagnostics.len(), 1);
+        assert!(lexer.diagnostics[0].message.contains("Unknown directive 'ORG'"));
     }
 
     #[test]
     fn test_tokenize_with_labels() {
         let mut lexer = Lexer::new();
-        let source = "START:\nMOVE R0, #10\nJMP START";
+        let source = "START:\nMOV M, #10\nJMP START";
         let tokens = lexer.tokenize(source);
-        // Assertions to verify that the label is correctly identified and that there are no diagnostics
+
+        assert!(lexer.diagnostics.is_empty());
+        assert_eq!(tokens.len(), 7);
+        assert_token(&tokens[0], TokenType::LabelDef, "START");
+        assert_token(&tokens[5], TokenType::Mnemonic, "JMP");
+        // A bare label reference (jump target) lexes as an Identifier, resolved later.
+        assert_token(&tokens[6], TokenType::Identifier, "START");
+    }
+
+    #[test]
+    fn test_tokenize_named_memory_reference() {
+        let mut lexer = Lexer::new();
+        // Named ports/memory lex as bracketed Identifiers; resolution happens later.
+        let source = "MOV M, [FOOD_INTAKE]";
+        let tokens = lexer.tokenize(source);
+
+        assert!(lexer.diagnostics.is_empty());
+        assert_eq!(tokens.len(), 6);
+        assert_token(&tokens[0], TokenType::Mnemonic, "MOV");
+        assert_token(&tokens[1], TokenType::Register, "M");
+        assert_token(&tokens[2], TokenType::Comma, ",");
+        assert_token(&tokens[3], TokenType::OpenBracket, "[");
+        assert_token(&tokens[4], TokenType::Identifier, "FOOD_INTAKE");
+        assert_token(&tokens[5], TokenType::CloseBracket, "]");
     }
 
     #[test]
     fn test_tokenize_with_immediates() {
         let mut lexer = Lexer::new();
-        let source = "MOVE R0, #10\nMOVE R1, #-5\n
-MOVE R2, #0xFF";
+        let source = "MOV M, #10\nMOV M1, #-5\nMOV M2, #0xFF";
         let tokens = lexer.tokenize(source);
-        // Assertions to verify that the immediates are correctly identified and that an error diagnostic is
-        // generated for the hexadecimal immediate since it's not supported yet
-    }
 
+        // The hex immediate is rejected (decimal-only); the other two are fine.
+        assert_token(&tokens[3], TokenType::Immediate, "10");
+        assert_token(&tokens[7], TokenType::Immediate, "-5");
+        assert_eq!(lexer.diagnostics.len(), 1);
+        assert_eq!(lexer.diagnostics[0].message, "Hexadecimal immediates are not supported yet");
+    }
 
     #[test]
     fn test_tokenize_with_unexpected_characters() {
         let mut lexer = Lexer::new();
-        let source = "MOVE R0, #10\nADD R1, R0, #5\n@INVALID";
+        let source = "MOV M, #10\n@INVALID";
         let tokens = lexer.tokenize(source);
-        // Assertions to verify that the valid tokens are identified and that an error diagnostic is generated for the unexpected character
-    }
 
-    
+        // The '@' is reported; the rest of the stream still lexes.
+        assert_token(&tokens[0], TokenType::Mnemonic, "MOV");
+        assert_token(&tokens[4], TokenType::Identifier, "INVALID");
+        assert_eq!(lexer.diagnostics.len(), 1);
+        assert_eq!(lexer.diagnostics[0].message, "Unexpected character '@'");
+    }
 }

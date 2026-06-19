@@ -28,4 +28,12 @@ impl AssemblyDiagnostic {
             severity,
         }
     }
+
+    pub fn is_error(&self) -> bool {
+        self.severity == DiagnosticSeverity::Error
+    }
+
+    pub fn error(message: String, line: usize, column: usize) -> AssemblyDiagnostic {
+        AssemblyDiagnostic::new(message, line, column, DiagnosticSeverity::Error)
+    }
 }
