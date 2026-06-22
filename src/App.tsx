@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import reactLogo from "./assets/react.svg";
-import bevyLogo from "./assets/bevy.svg";
 import { invoke } from "@tauri-apps/api/core";
+import CyberTerminal from "./CyberTerminal";
+import LoadingScreen from "./LoadingScreen";
+import MainMenu from "./MainMenu";
+import Intercom from "./Intercom";
 import "./App.css";
 
 
@@ -29,57 +31,28 @@ function FpsDisplay() {
 }
 
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+type View = "loading" | "menu" | "monitor";
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+function App() {
+  const [view, setView] = useState<View>("loading");
+
+  if (view === "loading") {
+    return <LoadingScreen onComplete={() => setView("menu")} />;
   }
 
+  if (view === "menu") {
+    return <MainMenu onEnter={() => setView("monitor")} />;
+  }
 
   return (
-    <main className="container">
-      <div style={{ position: 'absolute', top: '10px', right: '10px' }}>
+    <>
+      <div style={{ position: "absolute", top: "10px", right: "10px", zIndex: 60 }}>
         <FpsDisplay />
       </div>
 
-      <h1>Welcome to Tauri + React + Bevy</h1>
-
-      <div className="row">
-        <a href="https://vitejs.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://reactjs.org" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-        <a href="https://bevyengine.org" target="_blank">
-          <img src={bevyLogo} className="logo bevy" alt="Bevy logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, React, and Bevy logos to learn more.</p>
-
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+      <CyberTerminal />
+      <Intercom />
+    </>
   );
 }
 

@@ -1,0 +1,418 @@
+/* INTERCOMM floating window — extracted from the standalone mockup.
+   Self-contained: colors are inlined here rather than via Tailwind tokens. */
+.intercom {
+  --bg: #0c1609;
+  --surface-lowest: #071105;
+  --surface: #182214;
+  --outline-variant: #3c4b35;
+  --outline: #85967c;
+  --primary-fixed: #79ff5b;
+  --primary-fixed-dim: #2ae500;
+  --primary-container: #39ff14;
+  --secondary-fixed: #dae9b4;
+  --secondary-fixed-dim: #becc99;
+  --on-secondary-container: #b0be8c;
+  --error-container: #93000a;
+  --on-error-container: #ffdad6;
+  --on-primary-container: #107100;
+
+  position: fixed;
+  z-index: 70;
+  width: 380px;
+  height: 400px;
+  min-width: 260px;
+  min-height: 240px;
+  max-width: 96vw;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  resize: both;
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline-variant);
+  box-shadow: 0 0 40px rgba(42, 53, 16, 0.5);
+  font-family: "Space Mono", monospace;
+  /* Neutralize the terminal's global uppercase/letter-spacing on body */
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--secondary-fixed-dim);
+}
+
+/* Minimized: shrink to the header bar only */
+.intercom.is-collapsed {
+  height: auto !important;
+  min-height: 0 !important;
+  resize: none;
+}
+
+/* ---- Header / drag handle ---- */
+.intercom-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 32px;
+  padding: 0 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--outline-variant);
+  flex-shrink: 0;
+  cursor: move;
+  touch-action: none;
+}
+
+.intercom-title {
+  margin: 0;
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  color: var(--primary-fixed);
+  animation: intercom-soft-pulse 3s ease-in-out infinite;
+}
+.intercom-title.is-glitch {
+  color: var(--error-container);
+  text-shadow: 0 0 6px var(--error-container);
+}
+
+.intercom-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.intercom-btn {
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  background: transparent;
+  color: var(--secondary-fixed-dim);
+  border: 1px solid var(--outline-variant);
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.15s, color 0.15s;
+}
+.intercom-btn .material-symbols-outlined {
+  font-size: 12px;
+  line-height: 1;
+  font-variation-settings: "FILL" 0, "wght" 500, "GRAD" 0, "opsz" 20;
+}
+.intercom-btn:hover {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+.intercom-btn--close:hover {
+  background: var(--error-container);
+  color: var(--on-error-container);
+}
+
+/* ---- Body ---- */
+.intercom-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+}
+
+.scanner-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 1px;
+  background: rgba(57, 255, 20, 0.4);
+  box-shadow: 0 0 8px rgba(57, 255, 20, 0.6);
+  animation: intercom-scanline 4s linear infinite;
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* ---- Face cam ---- */
+.intercom-cam {
+  position: relative;
+  flex: 1 1 52%;
+  min-height: 96px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface);
+  /* Confine the dither blend-mode to this layer so changes elsewhere
+     (e.g. new log messages) don't recomposite / re-tint the image. */
+  isolation: isolate;
+}
+
+/* Scanline texture over the video feed */
+.intercom-cam-scanlines {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    rgba(18, 16, 16, 0) 50%,
+    rgba(0, 0, 0, 0.35) 50%
+  );
+  background-size: 100% 3px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* CRT vignette / curvature over the video feed */
+.intercom-cam-crt {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  z-index: 7;
+}
+.intercom-cam-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.9;
+  image-rendering: pixelated;
+  filter: contrast(180%) brightness(110%) sepia(100%) hue-rotate(85deg)
+    saturate(1000%) contrast(120%);
+}
+.dither-overlay {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(#39ff14 0.5px, transparent 0.5px);
+  background-size: 2px 2px;
+  mix-blend-mode: color-dodge;
+  opacity: 0.15;
+  pointer-events: none;
+}
+
+.intercom-cam-meta {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 8;
+}
+.intercom-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  background: rgba(12, 22, 9, 0.8);
+  border: 1px solid var(--primary-fixed);
+}
+.intercom-badge span {
+  font-size: 8px;
+  line-height: 10px;
+  letter-spacing: -0.02em;
+  color: var(--primary-fixed);
+}
+.intercom-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--primary-fixed);
+  animation: intercom-ping 1.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+.intercom-op {
+  width: fit-content;
+  padding: 0 4px;
+  font-size: 8px;
+  line-height: 10px;
+  color: rgba(121, 255, 91, 0.8);
+  background: rgba(12, 22, 9, 0.6);
+}
+
+.intercom-cam-status {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px;
+  background: rgba(12, 22, 9, 0.6);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  font-size: 7px;
+  color: var(--secondary-fixed-dim);
+  z-index: 8;
+}
+.intercom-coords {
+  display: flex;
+  gap: 16px;
+}
+.intercom-enc {
+  color: var(--primary-fixed);
+  animation: intercom-soft-pulse 3s ease-in-out infinite;
+}
+
+/* ---- Message log ---- */
+.intercom-log {
+  flex: 1 1 48%;
+  min-height: 60px;
+  padding: 8px;
+  overflow-y: auto;
+  background: var(--surface-lowest);
+  font-size: 8px;
+  line-height: 12px;
+  scrollbar-width: none;
+}
+.intercom-log::-webkit-scrollbar {
+  display: none;
+}
+.intercom-msg {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.intercom-caret {
+  flex-shrink: 0;
+  color: var(--primary-fixed-dim);
+}
+.intercom-waiting {
+  opacity: 0.5;
+  font-style: italic;
+  color: var(--outline);
+}
+.intercom-waiting .intercom-caret {
+  color: var(--outline);
+}
+
+.tone-system {
+  color: var(--outline);
+}
+.tone-live {
+  color: var(--primary-container);
+  animation: intercom-glow 4s ease-in-out infinite;
+}
+.tone-dim {
+  color: var(--primary-fixed-dim);
+}
+.tone-ok {
+  color: var(--on-secondary-container);
+}
+.tone-user {
+  color: var(--primary-fixed-dim);
+  text-transform: uppercase;
+}
+
+/* ---- Command input ---- */
+.intercom-input-row {
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  background: var(--bg);
+  border-top: 1px solid var(--outline-variant);
+}
+.intercom-prompt {
+  color: var(--primary-fixed);
+  font-weight: 700;
+}
+.intercom-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  padding: 0;
+  color: var(--primary-fixed);
+  font-family: inherit;
+  font-size: 8px;
+  line-height: 10px;
+}
+.intercom-input:focus,
+.intercom-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+  border: none;
+  /* neutralize @tailwindcss/forms focus ring */
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-color: transparent;
+}
+.intercom-input::placeholder {
+  color: var(--outline-variant);
+}
+.intercom-execute {
+  font-size: 8px;
+  line-height: 10px;
+  font-weight: 700;
+  color: var(--secondary-fixed);
+  background: transparent;
+  border: 1px solid var(--secondary-fixed);
+  padding: 2px 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.intercom-execute:hover {
+  background: var(--secondary-fixed);
+  color: var(--bg);
+}
+
+/* ---- Reopen chip (shown when closed) ---- */
+.intercom-reopen {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 70;
+  font-family: "Space Mono", monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #79ff5b;
+  background: #0c1609;
+  border: 1px solid #3c4b35;
+  padding: 6px 10px;
+  cursor: pointer;
+  text-transform: uppercase;
+  box-shadow: 0 0 20px rgba(42, 53, 16, 0.5);
+}
+.intercom-reopen:hover {
+  background: #39ff14;
+  color: #107100;
+}
+
+@keyframes intercom-scanline {
+  0% {
+    top: 0;
+  }
+  100% {
+    top: 100%;
+  }
+}
+@keyframes intercom-glow {
+  0% {
+    text-shadow: 0 0 2px #39ff14;
+  }
+  50% {
+    text-shadow: 0 0 6px #39ff14, 0 0 10px #39ff14;
+  }
+  100% {
+    text-shadow: 0 0 2px #39ff14;
+  }
+}
+@keyframes intercom-soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+@keyframes intercom-ping {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  75%,
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}

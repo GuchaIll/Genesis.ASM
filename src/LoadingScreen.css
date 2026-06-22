@@ -1,0 +1,58 @@
+/* Studio Kyosei loading menu: white splash with logo + typing title */
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2rem;
+  /* Override the terminal's global uppercase/letterspacing on the body */
+  text-transform: none;
+  letter-spacing: normal;
+  transition: opacity 0.4s ease;
+}
+
+/* Fade out just before unmounting */
+.loading-screen.is-leaving {
+  opacity: 0;
+}
+
+.loading-logo {
+  width: 360px;
+  max-width: 55vw;
+  height: auto;
+  object-fit: contain;
+}
+
+.loading-title {
+  font-family: "Space Mono", monospace;
+  font-size: 2rem;
+  color: #111111;
+  letter-spacing: 0.1em;
+  display: flex;
+  align-items: center;
+  /* Reserve the row so the logo doesn't shift as letters appear */
+  min-height: 1.4em;
+}
+
+.loading-cursor {
+  display: inline-block;
+  width: 0.55ch;
+  height: 1.1em;
+  margin-left: 4px;
+  background: #111111;
+  animation: loading-blink 1s step-end infinite;
+}
+
+@keyframes loading-blink {
+  from,
+  to {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
