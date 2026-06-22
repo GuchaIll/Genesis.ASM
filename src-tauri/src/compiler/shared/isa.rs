@@ -166,18 +166,73 @@ pub fn is_directive(s: &str) -> bool {
     DIRECTIVES.contains(&s)
 }
 
-// ---------------------------------------------------------------------------
-// TODO(parser-step): operand-signature table.
-//
-// The parser/validator step (see doc/parser_implementation_plan.md §1, §4) will
-// add the per-opcode signature describing operand arity/classes, cycle cost, and
-// control-flow kind, e.g.:
-//
-//   pub enum OperandClass { WritableLocation, ReadableValue, Label }
-//   pub enum CfKind { Sequential, Jump, CondJump, Call, Ret, Halt }
-//   pub struct OpSig { operands: &'static [OperandClass], cycles: u8, control_flow: CfKind }
-//   pub fn signature(op: OpCode) -> &'static OpSig;
-//
-// It is deliberately left out here: the lexer only needs the vocabulary above,
-// and the operand model wants to be designed alongside the parser, not guessed now.
-// ---------------------------------------------------------------------------
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperandClass {
+    WritableLocation,
+    WritableRegister,
+    ReadableValue,
+    ReadableRegister,
+    Immediate,
+    Label,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CfKind {
+    Sequential,
+    Jump,
+    CondJump,
+    Call,
+    Ret,
+    Halt,
+    Break,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpSig {
+    pub operands: &'static [OperandClass],
+    pub cycles: u8,
+    pub control_flow: CfKind,
+}
+
+const RW_LOC_VALUE: [OperandClass; 2] = [OperandClass::WritableLocation, OperandClass::ReadableValue];
+const RW_REG_VALUE: [OperandClass; 2] = [OperandClass::WritableRegister, OperandClass::ReadableValue];
+const RW_REG_REG: [OperandClass; 2] = [OperandClass::WritableRegister, OperandClass::ReadableRegister];
+const LABEL_ONLY: [OperandClass; 1] = [OperandClass::Label];
+const CMP_WITH_LABEL: [OperandClass; 3] = [
+    OperandClass::ReadableValue,
+    OperandClass::ReadableValue,
+    OperandClass::Label,
+];
+const REG_AND_IMMEDIATE: [OperandClass; 2] = [OperandClass::WritableRegister, OperandClass::Immediate];
+const REG_ONLY: [OperandClass; 1] = [OperandClass::WritableRegister];
+const IMM_ONLY: [OperandClass; 1] = [OperandClass::Immediate];
+const NO_OPERANDS: [OperandClass; 0] = [];
+
+pub fn signature(op: OpCode) -> &'static OpSig {
+    match op {
+        OpCode::MOV => &OpSig { operands: &RW_LOC_VALUE, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::ADD => &OpSig { operands: &RW_REG_VALUE, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::SUB => &OpSig { operands: &RW_REG_VALUE, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::JMP => &OpSig { operands: &LABEL_ONLY, cycles: 1, control_flow: CfKind::Jump },
+        OpCode::JEQ => &OpSig { operands: &CMP_WITH_LABEL, cycles: 1, control_flow: CfKind::CondJump },
+        OpCode::JNE => &OpSig { operands: &CMP_WITH_LABEL, cycles: 1, control_flow: CfKind::CondJump },
+        OpCode::JGT => &OpSig { operands: &CMP_WITH_LABEL, cycles: 1, control_flow: CfKind::CondJump },
+        OpCode::JLT => &OpSig { operands: &CMP_WITH_LABEL, cycles: 1, control_flow: CfKind::CondJump },
+        OpCode::CALL => &OpSig { operands: &LABEL_ONLY, cycles: 2, control_flow: CfKind::Call },
+        OpCode::RET => &OpSig { operands: &NO_OPERANDS, cycles: 1, control_flow: CfKind::Ret },
+        OpCode::HALT => &OpSig { operands: &NO_OPERANDS, cycles: 1, control_flow: CfKind::Halt },
+        OpCode::NOP => &OpSig { operands: &NO_OPERANDS, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::TRANS => &OpSig { operands: &RW_REG_VALUE, cycles: 2, control_flow: CfKind::Sequential },
+        OpCode::GROW => &OpSig { operands: &RW_REG_VALUE, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::SYNAPSE => &OpSig { operands: &RW_REG_REG, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::XOR => &OpSig { operands: &RW_REG_VALUE, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::SHL => &OpSig { operands: &REG_AND_IMMEDIATE, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::SHR => &OpSig { operands: &REG_AND_IMMEDIATE, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::HEAL => &OpSig { operands: &REG_ONLY, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::TOXIN => &OpSig { operands: &IMM_ONLY, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::ANTIDOTE => &OpSig { operands: &NO_OPERANDS, cycles: 2, control_flow: CfKind::Sequential },
+        OpCode::NUMB => &OpSig { operands: &REG_ONLY, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::REGEN => &OpSig { operands: &NO_OPERANDS, cycles: 1, control_flow: CfKind::Sequential },
+        OpCode::BREAK => &OpSig { operands: &NO_OPERANDS, cycles: 1, control_flow: CfKind::Break },
+    }
+}

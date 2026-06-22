@@ -61,12 +61,13 @@ impl Lexer {
         self.column_ += 1;
 
         let mut sign = 1;
-        if source.chars().nth(self.pos_).unwrap() == '-' || source.chars().nth(self.pos_).unwrap() == '+' {
-            if source.chars().nth(self.pos_).unwrap() == '-' {
-                sign = -1;
-            }
-            self.pos_ += 1;
-            self.column_ += 1;
+        // Peek safely: a bare trailing '#' leaves nothing after the cursor. Don't
+        // unwrap or early-return here — fall through so the digit_count == 0 path
+        // below emits the "must be followed by a digit" diagnostic.
+        match source.chars().nth(self.pos_) {
+            Some('-') => { sign = -1; self.pos_ += 1; self.column_ += 1; }
+            Some('+') => { self.pos_ += 1; self.column_ += 1; }
+            _ => {}
         }
 
         //TODO: Currently only supports decimal immediates, need to add support for hexadecimal and binary immediates
@@ -93,10 +94,13 @@ impl Lexer {
             return None;
         }
 
-        let mut v = 0;
+        let mut v: i32 = 0;
         let mut digit_count = 0;
         while self.pos_ < source.len() && source.chars().nth(self.pos_).unwrap().is_digit(10) {
-            v = v * 10 + source.chars().nth(self.pos_).unwrap().to_digit(10).unwrap() as i32;
+            let digit = source.chars().nth(self.pos_).unwrap().to_digit(10).unwrap() as i32;
+            // Saturating math: a very long digit run can exceed i32 and would panic on
+            // overflow in debug; saturating to i32::MAX still trips the range check below.
+            v = v.saturating_mul(10).saturating_add(digit);
             self.pos_ += 1;
             self.column_ += 1;
             digit_count += 1;
@@ -127,7 +131,7 @@ impl Lexer {
             TokenType::Immediate,
             v.to_string(),
             None,
-            None,
+            Some(v as i8), // v is validated to -128..=127 above, so this cast is lossless
             self.line_,
             start_col,
         ))
@@ -240,7 +244,16 @@ impl Lexer {
                 0,
                 DiagnosticSeverity::Error,
             ));
-            return Vec::new();
+            // Still emit the EOF sentinel so the token stream always ends with one,
+            // the invariant the parser relies on.
+            return vec![Token::new(
+                TokenType::EndOfFile,
+                String::new(),
+                None,
+                None,
+                self.line_,
+                self.column_,
+            )];
         }
         self.pos_ = 0;
         self.line_ = 1;
@@ -260,8 +273,17 @@ impl Lexer {
                 self.column_ += 1;
                 continue;
             }   
-            //Handle new line
+            //Handle new line — emit an explicit NewLine token so the parser has a
+            //statement terminator / error-recovery sync point.
             if c == '\n' {
+                tokens.push(Token::new(
+                    TokenType::NewLine,
+                    "\n".to_string(),
+                    None,
+                    None,
+                    self.line_,
+                    self.column_,
+                ));
                 self.pos_ += 1;
                 self.line_ += 1;
                 self.column_ = 1;
@@ -346,6 +368,16 @@ impl Lexer {
             self.pos_ += 1;
             self.column_ += 1;
         }
+        // Terminal sentinel so the parser always has a guaranteed end-of-input token
+        // to peek at, rather than relying on the slice running out.
+        tokens.push(Token::new(
+            TokenType::EndOfFile,
+            String::new(),
+            None,
+            None,
+            self.line_,
+            self.column_,
+        ));
         tokens
     }
 
@@ -356,8 +388,8 @@ impl Lexer {
 mod lexer_tests {
     use super::*;
 
-    // The lexer emits no NewLine/EOF tokens and upper-cases all identifiers,
-    // mnemonics, registers, and labels. Vocabulary matches shared::isa (GENESIS.ASM).
+    // The lexer upper-cases identifiers, mnemonics, registers, and labels, and now
+    // emits explicit NewLine/EndOfFile tokens for the parser's line-oriented grammar.
     fn assert_token(tok: &Token, ty: TokenType, lexeme: &str) {
         assert_eq!(tok.token_type, ty, "wrong token type for lexeme '{}'", tok.lexeme);
         assert_eq!(tok.lexeme, lexeme);
@@ -368,7 +400,9 @@ mod lexer_tests {
         let mut lexer = Lexer::new();
         let source = "";
         let tokens = lexer.tokenize(source);
-        assert!(tokens.is_empty());
+        // Even empty source yields the terminal EOF sentinel.
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].token_type, TokenType::EndOfFile);
         assert_eq!(lexer.diagnostics.len(), 1);
         assert_eq!(lexer.diagnostics[0].message, "Source code is empty");
         assert_eq!(lexer.diagnostics[0].severity, DiagnosticSeverity::Error);
@@ -379,8 +413,10 @@ mod lexer_tests {
         let mut lexer = Lexer::new();
         let source = "   \t  \r\n  ";
         let tokens = lexer.tokenize(source);
-        assert!(tokens.is_empty());
+        // Only the NewLine and the terminal EndOfFile survive.
         assert!(lexer.diagnostics.is_empty());
+        assert_token(&tokens[0], TokenType::NewLine, "\n");
+        assert_eq!(tokens.last().unwrap().token_type, TokenType::EndOfFile);
     }
 
     #[test]
@@ -390,15 +426,18 @@ mod lexer_tests {
         let tokens = lexer.tokenize(source);
 
         assert!(lexer.diagnostics.is_empty());
-        assert_eq!(tokens.len(), 8);
+        // 8 content tokens + 1 NewLine (between the two lines) + 1 EndOfFile.
+        assert_eq!(tokens.len(), 10);
         assert_token(&tokens[0], TokenType::Mnemonic, "MOV");
         assert_token(&tokens[1], TokenType::Register, "M");
         assert_token(&tokens[2], TokenType::Comma, ",");
         assert_token(&tokens[3], TokenType::Immediate, "10");
-        assert_token(&tokens[4], TokenType::Mnemonic, "ADD");
-        assert_token(&tokens[5], TokenType::Register, "M1");
-        assert_token(&tokens[6], TokenType::Comma, ",");
-        assert_token(&tokens[7], TokenType::Register, "M");
+        assert_token(&tokens[4], TokenType::NewLine, "\n");
+        assert_token(&tokens[5], TokenType::Mnemonic, "ADD");
+        assert_token(&tokens[6], TokenType::Register, "M1");
+        assert_token(&tokens[7], TokenType::Comma, ",");
+        assert_token(&tokens[8], TokenType::Register, "M");
+        assert_token(&tokens[9], TokenType::EndOfFile, "");
     }
 
     #[test]
@@ -409,9 +448,10 @@ mod lexer_tests {
 
         // Comments are stripped entirely; same token stream as the comment-free version.
         assert!(lexer.diagnostics.is_empty());
-        assert_eq!(tokens.len(), 8);
+        assert_eq!(tokens.len(), 10);
         assert_token(&tokens[0], TokenType::Mnemonic, "MOV");
-        assert_token(&tokens[4], TokenType::Mnemonic, "ADD");
+        assert_token(&tokens[4], TokenType::NewLine, "\n");
+        assert_token(&tokens[5], TokenType::Mnemonic, "ADD");
     }
 
     #[test]
@@ -446,10 +486,13 @@ mod lexer_tests {
         let tokens = lexer.tokenize(source);
 
         assert!(lexer.diagnostics.is_empty());
-        assert_eq!(tokens.len(), 3);
+        assert_eq!(tokens.len(), 6);
         assert_token(&tokens[0], TokenType::Directive, "DATA");
-        assert_token(&tokens[1], TokenType::Directive, "CODE");
-        assert_token(&tokens[2], TokenType::Directive, "BIOSEG");
+        assert_token(&tokens[1], TokenType::NewLine, "\n");
+        assert_token(&tokens[2], TokenType::Directive, "CODE");
+        assert_token(&tokens[3], TokenType::NewLine, "\n");
+        assert_token(&tokens[4], TokenType::Directive, "BIOSEG");
+        assert_token(&tokens[5], TokenType::EndOfFile, "");
     }
 
     #[test]
@@ -457,7 +500,8 @@ mod lexer_tests {
         let mut lexer = Lexer::new();
         // Old v2 directives (ORG/DB/DW/END) are gone; they must now be rejected.
         let tokens = lexer.tokenize(".ORG");
-        assert!(tokens.is_empty());
+        assert_eq!(tokens.len(), 1);
+        assert_token(tokens.last().unwrap(), TokenType::EndOfFile, "");
         assert_eq!(lexer.diagnostics.len(), 1);
         assert!(lexer.diagnostics[0].message.contains("Unknown directive 'ORG'"));
     }
@@ -469,11 +513,14 @@ mod lexer_tests {
         let tokens = lexer.tokenize(source);
 
         assert!(lexer.diagnostics.is_empty());
-        assert_eq!(tokens.len(), 7);
+        assert_eq!(tokens.len(), 10);
         assert_token(&tokens[0], TokenType::LabelDef, "START");
-        assert_token(&tokens[5], TokenType::Mnemonic, "JMP");
+        assert_token(&tokens[1], TokenType::NewLine, "\n");
+        assert_token(&tokens[6], TokenType::NewLine, "\n");
+        assert_token(&tokens[7], TokenType::Mnemonic, "JMP");
         // A bare label reference (jump target) lexes as an Identifier, resolved later.
-        assert_token(&tokens[6], TokenType::Identifier, "START");
+        assert_token(&tokens[8], TokenType::Identifier, "START");
+        assert_token(&tokens[9], TokenType::EndOfFile, "");
     }
 
     #[test]
@@ -484,13 +531,14 @@ mod lexer_tests {
         let tokens = lexer.tokenize(source);
 
         assert!(lexer.diagnostics.is_empty());
-        assert_eq!(tokens.len(), 6);
+        assert_eq!(tokens.len(), 7);
         assert_token(&tokens[0], TokenType::Mnemonic, "MOV");
         assert_token(&tokens[1], TokenType::Register, "M");
         assert_token(&tokens[2], TokenType::Comma, ",");
         assert_token(&tokens[3], TokenType::OpenBracket, "[");
         assert_token(&tokens[4], TokenType::Identifier, "FOOD_INTAKE");
         assert_token(&tokens[5], TokenType::CloseBracket, "]");
+        assert_token(&tokens[6], TokenType::EndOfFile, "");
     }
 
     #[test]
@@ -501,7 +549,7 @@ mod lexer_tests {
 
         // The hex immediate is rejected (decimal-only); the other two are fine.
         assert_token(&tokens[3], TokenType::Immediate, "10");
-        assert_token(&tokens[7], TokenType::Immediate, "-5");
+        assert_token(&tokens[8], TokenType::Immediate, "-5");
         assert_eq!(lexer.diagnostics.len(), 1);
         assert_eq!(lexer.diagnostics[0].message, "Hexadecimal immediates are not supported yet");
     }
@@ -514,7 +562,7 @@ mod lexer_tests {
 
         // The '@' is reported; the rest of the stream still lexes.
         assert_token(&tokens[0], TokenType::Mnemonic, "MOV");
-        assert_token(&tokens[4], TokenType::Identifier, "INVALID");
+        assert_token(&tokens[5], TokenType::Identifier, "INVALID");
         assert_eq!(lexer.diagnostics.len(), 1);
         assert_eq!(lexer.diagnostics[0].message, "Unexpected character '@'");
     }

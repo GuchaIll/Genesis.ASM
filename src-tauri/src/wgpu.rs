@@ -2,25 +2,12 @@ use std::{borrow::Cow, sync::Mutex};
 use tauri::{async_runtime::block_on, Manager, RunEvent, WindowEvent};
 
 
-// Learn more about Tauri commands at https://tauri.app/v1/guides/features/command
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
-
-#[tauri::command]
-fn get_average_frame_rate() -> usize {
-    0
-}
-
-
 pub fn setup_wgpu() {
-    tauri::Builder::default()
-            .setup(move |app| {
-                return setup_wgpu_handler(app);
-            })
-            .invoke_handler(tauri::generate_handler![greet])
-            .invoke_handler(tauri::generate_handler![get_average_frame_rate])
+    crate::command::register(
+        tauri::Builder::default().setup(move |app| {
+            return setup_wgpu_handler(app);
+        }),
+    )
             .build(crate::generate_tauri_context())
             .expect("error while building tauri application")
             .run(move |app_handle, event: RunEvent| {

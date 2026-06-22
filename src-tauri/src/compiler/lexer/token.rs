@@ -20,7 +20,7 @@ pub struct Token {
     pub token_type: TokenType,
     pub lexeme: String, // the original text of the token for error reporting and debugging
     pub value: Option<String>, // the parsed value of the token, e.g. the numeric value for immediates, or the register number for registers
-    pub int_value: Option<u8>, // the parsed integer value for immediates, if applicable
+    pub int_value: Option<i8>, // the parsed integer value for immediates, if applicable (signed: -128..=127)
     pub line: usize,   // line number in the source code for error reporting
     pub column: usize, // column number in the source code for error reporting
 }
@@ -30,7 +30,7 @@ impl Token {
         token_type: TokenType,
         lexeme: String,
         value: Option<String>,
-        int_value: Option<u8>,
+        int_value: Option<i8>,
         line: usize,
         column: usize
     ) -> Token {

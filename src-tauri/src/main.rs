@@ -5,6 +5,7 @@ mod bevy;
 mod wgpu;
 mod tauri_plugin;
 mod compiler;
+mod command;
 
 pub fn generate_tauri_context() -> tauri::Context {
     tauri::generate_context!()

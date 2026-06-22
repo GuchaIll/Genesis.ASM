@@ -1,40 +1,6 @@
 use bevy::prelude::*;
-use std::sync::atomic::Ordering;
 
-use crate::tauri_plugin::{TauriPlugin, AVERAGE_FRAME_RATE};
-
-// Learn more about Tauri commands at https://tauri.app/v1/guides/features/command
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust-Bevy App!", name)
-}
-#[tauri::command]
-pub fn get_average_frame_rate() -> usize {
-    AVERAGE_FRAME_RATE.load(Ordering::Relaxed)
-}
-
-/// Process a line of text submitted from the terminal UI and return the
-/// output to print back. Extend the match arms to add new commands.
-#[tauri::command]
-fn process_terminal_input(input: &str) -> String {
-    let trimmed = input.trim();
-    let cmd = trimmed.to_uppercase();
-    match cmd.as_str() {
-        "" => String::new(),
-        "HELP" => "AVAILABLE: HELP, STATUS, FPS, CLEAR, ECHO <TEXT>".to_string(),
-        "LS" => "ERROR: LS: No such file or directory".to_string(),
-        "CD" => "ERROR: CD: No such file or directory".to_string(),
-        "CLEAR" => "".to_string(),
-        "STATUS" => "CPU 6B02 @ 1.4MHZ - STATE ACTIVE - ACIA OK".to_string(),
-        "FPS" => format!(
-            "FRAME RATE: {} FPS",
-            AVERAGE_FRAME_RATE.load(Ordering::Relaxed)
-        ),
-        _ if cmd.starts_with("ECHO ") => trimmed[5..].to_string(),
-        _ => format!("?UNKNOWN COMMAND: {}", cmd),
-    }
-}
-
+use crate::tauri_plugin::TauriPlugin;
 
 // This function is called from the main thread to setup the Bevy app
 pub fn setup_bevy() {
@@ -66,12 +32,7 @@ pub fn setup_bevy() {
 
     // create tauri app
     app.add_plugins(TauriPlugin::new(|| {
-        tauri::Builder::default()
-            .invoke_handler(tauri::generate_handler![
-                greet,
-                get_average_frame_rate,
-                process_terminal_input
-            ])
+        crate::command::register(tauri::Builder::default())
             .build(crate::generate_tauri_context())
             .expect("error while building tauri application")
     }));
